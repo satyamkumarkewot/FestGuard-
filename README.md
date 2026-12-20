@@ -1,69 +1,66 @@
-# 🚨 FestGuard – Smart College Fest Crisis Manager
+<div align="center">
 
-### An Intelligent Festival Management & Crisis Resolution Platform
+# 🚨 FestGuard
+### Smart College Fest Crisis Manager
 
-FestGuard is a full-stack web application designed to help college festival organizers manage events, budgets, volunteers, resources, and unexpected emergencies through intelligent monitoring and automated recommendations.
+**Plan Smart. Manage Better. Stay Prepared.**
 
-Built for **Problem 3 – The Crisis Manager**, FestGuard helps organizers make informed decisions, identify potential conflicts, and generate alternative solutions to keep festival operations running smoothly.
+An Intelligent Festival Management & Crisis Resolution Platform.
 
-## 🌐 Live Demo
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Visit_FestGuard-success?style=for-the-badge)](https://festguard-3.onrender.com)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-Backend-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Database-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 
-🚀 **Live Application:** https://festguard-3.onrender.com
-
-Explore FestGuard's festival management dashboard, crisis detection system, budget monitoring, volunteer management, and AI-powered recommendations.
+</div>
 
 ---
 
-## 🎯 Problem Statement
+## 🌐 Live Application
 
-Managing a large college festival involves multiple events, venues, volunteers, financial resources, and operational challenges.
+### 🚀 [Click Here to Explore FestGuard](https://festguard-3.onrender.com)
 
-Unexpected situations such as venue closures, budget reductions, volunteer shortages, and resource conflicts can disrupt the entire festival.
+FestGuard is a full-stack intelligent festival management platform designed to help organizers monitor operations, manage resources, detect crises, and make smarter decisions.
 
-FestGuard aims to simplify these challenges through a centralized crisis management platform that monitors festival operations and recommends practical solutions.
+---
+
+## 🎯 About The Project
+
+Managing a large college festival is challenging. Organizers must coordinate events, venues, volunteers, budgets, and resources while handling unexpected situations.
+
+**FestGuard** provides a centralized platform that helps organizers:
+
+- Monitor festival budgets and expenses.
+- Manage events and venue assignments.
+- Track volunteer availability.
+- Monitor shared resources.
+- Detect operational conflicts.
+- Generate intelligent crisis resolution recommendations.
+
+Built for **Problem 3 – The Crisis Manager**.
 
 ---
 
 ## ✨ Key Features
 
-### 1. Admin Dashboard
-- Total budget and expense monitoring.
-- Remaining budget and utilization percentage.
-- Event and volunteer statistics.
-- Active crisis alerts.
-- Interactive charts and analytics.
+| Feature | Description |
+|---|---|
+| 📊 Admin Dashboard | Real-time festival overview and analytics |
+| 💰 Budget Management | Track expenses, remaining funds and budget overruns |
+| 🎪 Event Management | Organize Technical, Cultural and Sports events |
+| 👥 Volunteer Management | Track availability, assignments and working hours |
+| 🏢 Resource Management | Monitor inventory and resource allocation |
+| 🚨 Crisis Detection | Identify operational problems automatically |
+| 🤖 AI Recommendations | Gemini AI-powered crisis resolution suggestions |
+| 📈 Reports & Analytics | Generate reports and export data |
+| ⚙️ Festival Settings | Configure budget limits and alert thresholds |
 
-### 2. Budget & Expense Management
-- Track planned and actual expenses.
-- Add, update, and delete expenses.
-- Monitor budget utilization.
-- Identify budget overruns.
-- Automatically calculate remaining funds.
+---
 
-### 3. Event Management
-- Manage Technical, Cultural, and Sports events.
-- Create, update, and delete events.
-- Assign volunteers and resources.
-- Monitor event budgets.
-- Identify scheduling conflicts.
+## 🚨 Intelligent Crisis Detection
 
-### 4. Volunteer Management
-- Manage volunteer information.
-- Monitor volunteer availability.
-- Track assigned working hours.
-- Detect overlapping shifts.
-- Identify volunteer shortages.
+FestGuard identifies potential operational problems, including:
 
-### 5. Resource Management
-- Maintain shared festival inventory.
-- Track resource availability.
-- Detect double bookings.
-- Identify resource shortages.
-- Monitor maintenance conflicts.
-
-### 6. Crisis Detection Center
-
-Automatically identifies operational issues such as:
 - Budget overruns.
 - Low remaining budget.
 - Volunteer shortages.
@@ -71,61 +68,79 @@ Automatically identifies operational issues such as:
 - Resource conflicts.
 - Venue scheduling conflicts.
 
-**Crisis Severity Levels:**
-- 🔴 Critical
-- 🟡 Warning
-- 🔵 Informational
+### Crisis Severity Levels
 
-### 7. AI-Powered Recommendations
-- Google Gemini AI integration (optional).
-- Intelligent crisis mitigation suggestions.
-- Alternative resolution recommendations.
-- Built-in deterministic Rule Engine fallback.
-- Explanations for recommended actions.
+🔴 **Critical** – Requires immediate attention.
 
-### 8. Reports & Analytics
-- Budget utilization reports.
-- Event expenditure reports.
-- Volunteer allocation reports.
-- Resource utilization reports.
-- Crisis history.
-- CSV export and print functionality.
+🟡 **Warning** – Potential operational problem.
 
-### 9. Festival Settings
-- Configure festival information.
-- Set budget limits.
-- Configure alert thresholds.
-- Manage operational settings.
+🔵 **Informational** – General updates and notifications.
+
+---
+
+## 🤖 AI-Powered Crisis Resolution
+
+FestGuard integrates Google Gemini AI to provide intelligent recommendations for resolving festival emergencies.
+
+**Key capabilities:**
+- Alternative venue recommendations.
+- Volunteer reallocation suggestions.
+- Budget optimization suggestions.
+- Resource conflict resolution.
+- Explanation of recommended actions.
+
+A built-in deterministic Rule Engine provides fallback recommendations when Gemini AI is unavailable.
 
 ---
 
 ## 🛠️ Technology Stack
 
-| Component | Technology |
-|---|---|
-| Frontend | React 18, Vite |
-| Styling | Tailwind CSS v4 |
-| Routing | React Router v6 |
-| Charts | Recharts |
-| Icons | Lucide React |
-| Backend | Node.js, Express.js |
-| Database | MongoDB |
-| ODM | Mongoose |
-| Authentication | JWT, bcryptjs |
-| API Communication | Axios |
-| AI Integration | Google Gemini API |
+### Frontend
+- React 18
+- Vite
+- Tailwind CSS v4
+- React Router v6
+- Recharts
+- Lucide React
+- Axios
+
+### Backend
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+
+### Authentication & AI
+- JWT
+- bcryptjs
+- Google Gemini API
 
 ---
 
 ## 🏗️ System Architecture
 
-FestGuard follows a full-stack architecture:
-
-1. **Frontend:** Provides the user interface and dashboard.
-2. **Backend:** Handles business logic and REST API requests.
-3. **Database:** Stores users, events, expenses, volunteers, resources, and alerts.
-4. **Crisis Engine:** Detects operational problems using predefined rules.
-5. **AI Advisor:** Generates recommendations using Gemini AI when configured, with a Rule Engine fallback.
+```text
+             FESTGUARD PLATFORM
+                     |
+          +----------+----------+
+          |                     |
+       FRONTEND              BACKEND
+       React + Vite          Node.js
+          |                  Express
+          |                     |
+          +----------+----------+
+                     |
+                  MongoDB
+                     |
+          +----------+----------+
+          |                     |
+      Crisis Engine         AI Advisor
+      Rule Detection        Gemini AI
+          |                     |
+          +----------+----------+
+                     |
+             Smart Recommendations
+```
 
 ---
 
@@ -133,14 +148,12 @@ FestGuard follows a full-stack architecture:
 
 ### Prerequisites
 
-Make sure you have installed:
+- Node.js v18+
+- npm
+- MongoDB Community Server
+- Git
 
-- Node.js v18 or above.
-- npm.
-- MongoDB Community Server.
-- Git.
-
-### 1. Clone the Repository
+### 1. Clone Repository
 
 ```bash
 git clone YOUR_GITHUB_REPOSITORY_URL
@@ -153,11 +166,9 @@ cd Crisis-Manager
 npm run install:all
 ```
 
-### 3. Configure Environment Variables
+### 3. Environment Configuration
 
 Create a `.env` file inside the `backend` directory.
-
-Add the following configuration:
 
 ```env
 PORT=5000
@@ -169,7 +180,7 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
-**Note:** Never upload your actual `.env` file or API keys to GitHub.
+**Important:** Never upload your actual `.env` file or API keys to GitHub.
 
 ### 4. Seed Demo Data
 
@@ -177,56 +188,29 @@ GEMINI_MODEL=gemini-2.5-flash
 npm run seed
 ```
 
-This command initializes the database with the demo dataset configured in the project.
-
-### 5. Start the Backend
-
-Open a terminal and run:
+### 5. Start Backend
 
 ```bash
 npm run dev:backend
 ```
 
-Backend URL:
+Backend: `http://localhost:5000`
 
-`http://localhost:5000`
+### 6. Start Frontend
 
-### 6. Start the Frontend
-
-Open another terminal and run:
+Open another terminal:
 
 ```bash
 npm run dev:frontend
 ```
 
-Frontend URL:
-
-`http://localhost:5173`
-
-Open the frontend URL in your browser to access FestGuard.
-
----
-
-## 🤖 Google Gemini AI Integration
-
-FestGuard supports optional Google Gemini AI integration for generating intelligent crisis resolution recommendations.
-
-To enable it:
-
-1. Obtain an API key from Google AI Studio.
-2. Add the key to `backend/.env`.
-3. Configure `GEMINI_MODEL`.
-4. Restart the backend server.
-
-If the Gemini API is not configured, FestGuard can use its built-in Rule Engine fallback.
-
-**Google AI Studio:** https://aistudio.google.com/
+Frontend: `http://localhost:5173`
 
 ---
 
 ## 📡 REST API Overview
 
-| Module | Endpoints |
+| Module | Endpoint |
 |---|---|
 | Authentication | `/api/auth` |
 | Dashboard | `/api/dashboard/summary` |
@@ -246,54 +230,69 @@ If the Gemini API is not configured, FestGuard can use its built-in Rule Engine 
 - JWT-based authentication.
 - Password hashing using bcryptjs.
 - Protected API routes.
-- Environment variables for sensitive configuration.
-- Git-ignored secret files.
+- Environment-based configuration.
+- Sensitive credentials excluded from Git.
 
 ---
 
-## 🎯 Hackathon Challenge Alignment
+## 🎯 Hackathon Challenge
 
-FestGuard is designed around the challenges of **Problem 3 – The Crisis Manager**.
+**Problem 3 – The Crisis Manager**
+
+FestGuard is designed to help organizers keep a college festival operational even when unexpected situations occur.
 
 The platform focuses on:
-
-- Festival budget monitoring.
-- Event and venue management.
+- Festival continuity.
+- Budget optimization.
 - Volunteer allocation.
-- Resource availability.
-- Crisis identification.
+- Venue and resource management.
+- Automated crisis detection.
 - Alternative resolution planning.
-- Decision explanations.
-
-**Important:** The final challenge scenario must be validated against the official hackathon constraints, including attendee count, event count, volunteer count, venue capacity, venue closures, and budget reductions.
 
 ---
 
 ## 🔮 Future Enhancements
 
-- Advanced automated event rescheduling.
+- Automated event rescheduling.
 - Dynamic venue reassignment.
-- Real-time notification system.
-- Improved optimization algorithms.
-- Advanced crisis simulation.
+- Real-time notifications.
+- Advanced optimization algorithms.
+- Crisis simulation.
 - Detailed decision audit trail.
 
 ---
 
-## 👥 Team Members
+## 👨‍💻 Team
 
-Developed as a collaborative hackathon project.
+<div align="center">
 
-- **Team Name:** Satyam Kumar Kewot And Prince Yadav
-- **Project:** FestGuard
-- **Challenge:** Problem 3 – The Crisis Manager
+### 🚀 FESTGUARD TEAM
+
+**Building Smarter Solutions Together**
+
+</div>
+
+| Name | Designation |
+|---|---|
+| **Satyam Kumar Kewot** | Team Leader & Full Stack Developer |
+| **Prince Yadav** | Team Member & Developer |
 
 ---
 
 ## 📄 License
 
-This project is developed for educational and hackathon purposes.
+Developed for educational and hackathon purposes.
 
 ---
 
-### 🚀 FestGuard – Plan Smart. Manage Better. Stay Prepared.
+<div align="center">
+
+### 🚨 FESTGUARD
+
+**Plan Smart. Manage Better. Stay Prepared.**
+
+🌐 [Live Demo](https://festguard-3.onrender.com)
+
+**Made with ❤️ by FestGuard Team**
+
+</div>
