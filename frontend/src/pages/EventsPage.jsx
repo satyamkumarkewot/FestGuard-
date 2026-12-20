@@ -27,14 +27,19 @@ const EMPTY_FORM = {
   type: 'Technical',
   description: '',
   venue: '',
+  venueRef: '',
   date: '2026-12-20',
   startTime: '10:00',
   endTime: '12:00',
   plannedBudget: 15000,
+  operatingCost: 15000,
   requiredVolunteers: 2,
   priority: 'Medium',
   status: 'Planned',
   expectedAttendance: 150,
+  speakerRequired: false,
+  speakerName: '',
+  speakerStatus: 'Not Required',
   assignedVolunteers: [],
   resourceAllocations: [],
 };
@@ -44,6 +49,7 @@ export default function EventsPage() {
   const { showToast } = useToast();
 
   const [events, setEvents] = useState([]);
+  const [venues, setVenues] = useState([]);
   const [volunteers, setVolunteers] = useState([]);
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,6 +62,7 @@ export default function EventsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -65,7 +72,7 @@ export default function EventsPage() {
     setLoading(true);
     setError('');
     try {
-      const [evRes, volRes, resRes] = await Promise.all([
+      const [evRes, venRes, volRes, resRes] = await Promise.all([
         api.get('/events', {
           params: {
             type: typeFilter,
@@ -73,12 +80,14 @@ export default function EventsPage() {
             search: search.trim() || undefined,
           },
         }),
+        api.get('/venues'),
         api.get('/volunteers'),
         api.get('/resources'),
       ]);
-      setEvents(evRes.data);
-      setVolunteers(volRes.data);
-      setResources(resRes.data.items || []);
+      setEvents(Array.isArray(evRes.data) ? evRes.data : []);
+      setVenues(Array.isArray(venRes.data) ? venRes.data : []);
+      setVolunteers(Array.isArray(volRes.data) ? volRes.data : []);
+      setResources(Array.isArray(resRes.data?.items) ? resRes.data.items : []);
     } catch (err) {
       setError(extractErrorMessage(err, 'Failed to load events.'));
     } finally {
@@ -92,26 +101,43 @@ export default function EventsPage() {
 
   const openAdd = () => {
     setEditing(null);
-    setForm(EMPTY_FORM);
+    setFormError('');
+    const openVenues = venues.filter((v) => v.status === 'Available');
+    const defaultVenue = openVenues.find((v) => Number(v.capacity) >= 150) || openVenues[0] || venues[0];
+    setForm({
+      ...EMPTY_FORM,
+      venue: defaultVenue?.name || '',
+      venueRef: defaultVenue?._id || '',
+      expectedAttendance: defaultVenue ? Math.min(150, Number(defaultVenue.capacity) || 150) : 100,
+    });
     setModalOpen(true);
   };
 
   const openEdit = (ev) => {
     setEditing(ev);
+    setFormError('');
+    const matchedVenue =
+      venues.find((v) => String(v._id) === String(ev.venueRef)) ||
+      venues.find((v) => (v.name || '').trim().toLowerCase() === (ev.venue || '').trim().toLowerCase());
     setForm({
       code: ev.code || '',
       title: ev.title || '',
       type: ev.type || 'Technical',
       description: ev.description || '',
-      venue: ev.venue || '',
+      venue: matchedVenue?.name || ev.venue || '',
+      venueRef: matchedVenue?._id || ev.venueRef || '',
       date: ev.date || '2026-12-20',
       startTime: ev.startTime || '10:00',
       endTime: ev.endTime || '12:00',
       plannedBudget: ev.plannedBudget ?? 0,
+      operatingCost: ev.operatingCost ?? ev.plannedBudget ?? 0,
       requiredVolunteers: ev.requiredVolunteers ?? 2,
       priority: ev.priority || 'Medium',
       status: ev.status || 'Planned',
       expectedAttendance: ev.expectedAttendance ?? 100,
+      speakerRequired: Boolean(ev.speakerRequired),
+      speakerName: ev.speakerName || '',
+      speakerStatus: ev.speakerStatus || 'Not Required',
       assignedVolunteers: (ev.assignedVolunteers || []).map((v) => v._id || v),
       resourceAllocations: (ev.resourceAllocations || []).map((r) => ({
         resource: r.resource?._id || r.resource,
@@ -159,19 +185,33 @@ export default function EventsPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!form.title.trim() || !form.venue.trim()) {
-      showToast('Title and venue are required.', 'warning');
+    setFormError('');
+    if (!form.title.trim()) {
+      const msg = 'Event title is required.';
+      setFormError(msg);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!form.venue.trim() && !form.venueRef) {
+      const msg = 'Please select a venue for the event.';
+      setFormError(msg);
+      showToast(msg, 'warning');
       return;
     }
     if (form.startTime >= form.endTime) {
-      showToast('End time must be after start time.', 'warning');
+      const msg = 'End time must be after start time.';
+      setFormError(msg);
+      showToast(msg, 'warning');
       return;
     }
     setSaving(true);
     try {
       const payload = {
         ...form,
+        code: form.code?.trim() ? form.code.trim().toUpperCase() : undefined,
+        venueRef: form.venueRef || undefined,
         plannedBudget: Number(form.plannedBudget) || 0,
+        operatingCost: Number(form.operatingCost) || Number(form.plannedBudget) || 0,
         requiredVolunteers: Number(form.requiredVolunteers) || 0,
         expectedAttendance: Number(form.expectedAttendance) || 0,
       };
@@ -180,13 +220,15 @@ export default function EventsPage() {
         showToast('Event updated & conflicts re-checked.');
       } else {
         await api.post('/events', payload);
-        showToast('Event created & added to crisis monitor.');
+        showToast('Event created & saved to MongoDB.');
       }
       setModalOpen(false);
       await loadData();
       notifyDataChanged();
     } catch (err) {
-      showToast(extractErrorMessage(err), 'error');
+      const msg = extractErrorMessage(err, 'Failed to save event.');
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -254,11 +296,13 @@ export default function EventsPage() {
             <option value="All">All Statuses</option>
             <option value="Planned">Planned</option>
             <option value="Active">Active</option>
+            <option value="Rescheduled">Rescheduled</option>
             <option value="At Risk">At Risk</option>
             <option value="Completed">Completed</option>
             <option value="Cancelled">Cancelled</option>
           </select>
           <button
+            type="button"
             onClick={openAdd}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800 transition-colors shadow-xs"
           >
@@ -456,6 +500,7 @@ export default function EventsPage() {
               >
                 <option value="Planned">Planned</option>
                 <option value="Active">Active</option>
+                <option value="Rescheduled">Rescheduled</option>
                 <option value="At Risk">At Risk</option>
                 <option value="Completed">Completed</option>
                 <option value="Cancelled">Cancelled</option>
@@ -463,15 +508,23 @@ export default function EventsPage() {
             </div>
 
             <div className="sm:col-span-3">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Venue *</label>
-              <input
-                type="text"
-                value={form.venue}
-                onChange={(e) => setForm({ ...form, venue: e.target.value })}
-                placeholder="e.g., Main Auditorium"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Venue (capacity &amp; status validated) *</label>
+              <select
+                value={form.venueRef || ''}
+                onChange={(e) => {
+                  const sel = venues.find((v) => v._id === e.target.value);
+                  setForm({ ...form, venueRef: sel?._id || '', venue: sel?.name || '' });
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
                 required
-              />
+              >
+                <option value="">Select a venue...</option>
+                {venues.map((v) => (
+                  <option key={v._id} value={v._id} disabled={v.status === 'Closed' && form.status !== 'Completed'}>
+                    {v.code} — {v.name} (Cap: {v.capacity} · {v.status} · ₹{v.hourlyOperatingCost}/hr)
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -634,6 +687,13 @@ export default function EventsPage() {
               </div>
             )}
           </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
             <button

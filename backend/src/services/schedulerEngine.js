@@ -1,6 +1,7 @@
 import ChangeLog from '../models/ChangeLog.js';
 import Disruption from '../models/Disruption.js';
 import Event from '../models/Event.js';
+import Resource from '../models/Resource.js';
 import ScheduleRevision from '../models/ScheduleRevision.js';
 import Venue from '../models/Venue.js';
 import Volunteer from '../models/Volunteer.js';
@@ -484,11 +485,18 @@ export async function processDisruption({ type, title, description, payload = {}
     status: ev.status,
   });
 
-  const recordLog = (ev, before, reason) => {
+  const recordLog = (ev, before, reason, explanation = {}) => {
     const after = snap(ev);
     const diff = after.staffCount - before.staffCount;
     const staffingChange =
       diff === 0 ? `Unchanged (${after.staffCount})` : `${before.staffCount} → ${after.staffCount} (${diff > 0 ? '+' : ''}${diff})`;
+    const costDelta = after.cost - before.cost;
+    const financialImpact =
+      costDelta === 0
+        ? 'No change (₹0)'
+        : costDelta < 0
+        ? `Saved ${formatINR(Math.abs(costDelta))}`
+        : `Increased by ${formatINR(costDelta)}`;
     pendingLogs.push({
       updateNumber,
       eventId: ev._id,
@@ -506,6 +514,22 @@ export async function processDisruption({ type, title, description, payload = {}
       previousStatus: before.status,
       eventStatus: after.status,
       reason,
+      explanation: {
+        problemDetected: explanation.problemDetected || '',
+        affectedEntities: explanation.affectedEntities || [`${ev.code} (${ev.title})`],
+        alternativesConsidered: explanation.alternativesConsidered || [],
+        whySelected: explanation.whySelected || reason,
+        financialImpact: explanation.financialImpact || financialImpact,
+        attendeesAccommodated: explanation.attendeesAccommodated ?? (after.status === 'Cancelled' ? 0 : ev.expectedAttendance || 0),
+        constraintsChecked: explanation.constraintsChecked || [
+          'Venue capacity ≥ attendance',
+          'Venue open status',
+          'No slot conflict',
+          'Volunteer shift & overlap',
+          'Revised budget ceiling',
+        ],
+        unresolvedItems: explanation.unresolvedItems || 'None',
+      },
     });
   };
 
@@ -552,7 +576,34 @@ export async function processDisruption({ type, title, description, payload = {}
     cancelledCount += 1;
 
     await targetDoc.save();
-    recordLog(ev, before, targetDoc.cancelReason);
+    const internalBackupMods = volunteers
+      .filter((v) => v.availability !== 'Unavailable' && /tech lead|relations|director/i.test(v.role || ''))
+      .slice(0, 2)
+      .map((v) => `${v.name} (${v.role})`);
+    recordLog(ev, before, targetDoc.cancelReason, {
+      problemDetected: `Required speaker (${targetDoc.speakerName || 'keynote'}) cancelled participation.`,
+      affectedEntities: [
+        `${ev.code} (${ev.title})`,
+        `Venue: ${before.venue}`,
+        `${before.staffCount} assigned volunteer(s)`,
+      ],
+      alternativesConsidered: [
+        'Keep keynote cancelled (no confirmed external replacement in database — FestGuard does not invent speaker availability)',
+        internalBackupMods.length
+          ? `Optional manual conversion to panel moderated by ${internalBackupMods.join(', ')}`
+          : 'Optional manual faculty panel substitution',
+      ],
+      whySelected: 'Cancelled event cleanly to avoid holding an empty hall and immediately released venue, volunteers, and budget for remaining events.',
+      financialImpact: `Freed ${formatINR(oldCost)} (total spending ${formatINR(spendingBefore)} → ${formatINR(currentSpending)})`,
+      attendeesAccommodated: 0,
+      constraintsChecked: [
+        'Completed events preserved untouched',
+        'Speaker requirement enforced',
+        'No fake speaker availability invented',
+        'Venue & volunteers freed cleanly',
+      ],
+      unresolvedItems: `${ev.expectedAttendance} registered attendees displaced from cancelled keynote.`,
+    });
     decisionHighlights.push(
       `Cancelled ${ev.code} (${ev.title}) due to speaker cancellation; freed ${formatINR(oldCost)} and ${before.staffCount} volunteer(s).`
     );
@@ -648,7 +699,30 @@ export async function processDisruption({ type, title, description, payload = {}
 
         const reason = `Original venue ${before.venue} closed. Selected ${candidate.venue.name} (${candidate.venue.code}, cap ${candidate.venue.capacity}) — affordable, available & staffed.${rejectNote} ${slotNote}`;
         await doc.save();
-        recordLog(ev, before, reason);
+        recordLog(ev, before, reason, {
+          problemDetected: `Original venue ${before.venue} closed — ${ev.code} (${ev.expectedAttendance} attendees) lost its assigned hall.`,
+          affectedEntities: [`${ev.code} (${ev.title})`, `Closed: ${before.venue}`, `Selected: ${candidate.venue.name} (${candidate.venue.code})`],
+          alternativesConsidered: [
+            ...(candidate.rejectedUnderCapacity || []).map((r) => `Rejected ${r} — below ${ev.expectedAttendance} attendee capacity`),
+            `Selected ${candidate.venue.name} (${candidate.venue.code}, cap ${candidate.venue.capacity}) — passed all constraints`,
+          ],
+          whySelected: candidate.sameSlot
+            ? `Smallest available open venue at original slot (${prevSlot}) with capacity ≥ ${ev.expectedAttendance}, zero booking conflicts, adequate staffed volunteers, and within revised budget.`
+            : `No adequate venue was free at original slot (${prevSlot}); moved to ${formatSlot(ev)} at ${candidate.venue.name} (cap ${candidate.venue.capacity}) satisfying all hard constraints.`,
+          financialImpact:
+            candidate.cost === oldCost
+              ? `No cost change (${formatINR(oldCost)})`
+              : `${candidate.cost < oldCost ? 'Saved' : 'Added'} ${formatINR(Math.abs(candidate.cost - oldCost))} (${formatINR(oldCost)} → ${formatINR(candidate.cost)})`,
+          attendeesAccommodated: ev.expectedAttendance,
+          constraintsChecked: [
+            `Capacity ≥ ${ev.expectedAttendance} (verified ${candidate.venue.capacity})`,
+            'Venue status = Available',
+            'Zero venue time-slot overlaps',
+            `${ev.requiredVolunteers} shift-eligible conflict-free volunteers`,
+            `Projected spend ≤ ${formatINR(revisedBudget)}`,
+          ],
+          unresolvedItems: 'None',
+        });
         decisionHighlights.push(
           `${ev.code} (${ev.expectedAttendance} attendees): ${before.venue} → ${candidate.venue.name} (cap ${candidate.venue.capacity})${candidate.sameSlot ? ' [same slot]' : ` [new slot ${formatSlot(ev)}]`}.`
         );
@@ -665,7 +739,19 @@ export async function processDisruption({ type, title, description, payload = {}
         cancelledCount += 1;
 
         await doc.save();
-        recordLog(ev, before, doc.cancelReason);
+        recordLog(ev, before, doc.cancelReason, {
+          problemDetected: `Original venue ${before.venue} closed and no feasible replacement could satisfy capacity, slot, staffing, and budget constraints.`,
+          affectedEntities: [`${ev.code} (${ev.title})`, `Closed: ${before.venue}`],
+          alternativesConsidered: venuesPlain
+            .filter((v) => v.status === 'Available')
+            .slice(0, 4)
+            .map((v) => `${v.name} (cap ${v.capacity}) — rejected (capacity/slot/staff/budget infeasible)`),
+          whySelected: 'Cancelled event rather than violating hard venue capacity, staffing, or budget constraints.',
+          financialImpact: `Freed ${formatINR(oldCost)}`,
+          attendeesAccommodated: 0,
+          constraintsChecked: ['Venue capacity', 'Venue availability', 'Time slot conflict', 'Volunteer shift', 'Revised budget'],
+          unresolvedItems: `${ev.expectedAttendance} attendees could not be accommodated without violating hard constraints.`,
+        });
         decisionHighlights.push(`Cancelled ${ev.code} (${ev.title}) — no feasible venue/slot found.`);
       }
     }
@@ -747,7 +833,20 @@ export async function processDisruption({ type, title, description, payload = {}
             recordLog(
               ev,
               before,
-              `Sponsor withdrawal cost optimization: moved to lower-cost venue ${v.name} (cap ${v.capacity}) saving ${formatINR(oldCost - newCost)}.`
+              `Sponsor withdrawal cost optimization: moved to lower-cost venue ${v.name} (cap ${v.capacity}) saving ${formatINR(oldCost - newCost)}.`,
+              {
+                problemDetected: `Total spending exceeded revised budget (${formatINR(revisedBudget)}) following sponsor withdrawal.`,
+                affectedEntities: [`${ev.code} (${ev.title})`, `Previous: ${before.venue}`, `New: ${v.name} (${v.code})`],
+                alternativesConsidered: [
+                  `Keep ${before.venue} (${formatINR(oldCost)}) — exceeds budget cap`,
+                  `Downsize to ${v.name} (cap ${v.capacity}, ${formatINR(newCost)}) — preserves event & saves ${formatINR(oldCost - newCost)}`,
+                ],
+                whySelected: `Cheaper open venue at same slot with capacity ≥ ${ev.expectedAttendance}, preserving all attendees while reducing festival spend.`,
+                financialImpact: `Saved ${formatINR(oldCost - newCost)} (${formatINR(oldCost)} → ${formatINR(newCost)})`,
+                attendeesAccommodated: ev.expectedAttendance,
+                constraintsChecked: [`Capacity ≥ ${ev.expectedAttendance}`, 'Venue open & free', 'Cost reduction > ₹1,000', 'Completed events locked'],
+                unresolvedItems: 'None',
+              }
             );
             decisionHighlights.push(
               `Downsized venue for ${ev.code}: ${before.venue} → ${v.name} (saved ${formatINR(oldCost - newCost)}).`
@@ -777,7 +876,19 @@ export async function processDisruption({ type, title, description, payload = {}
         cancelledCount += 1;
 
         await doc.save();
-        recordLog(ev, before, doc.cancelReason);
+        recordLog(ev, before, doc.cancelReason, {
+          problemDetected: `Sponsor withdrawal reduced budget from ${formatINR(budgetBefore)} to ${formatINR(revisedBudget)}; spending remained over budget even after venue downsizing.`,
+          affectedEntities: [`${ev.code} (${ev.title})`, `Priority: ${ev.priority}`, `Venue freed: ${before.venue}`],
+          alternativesConsidered: [
+            `Keep ${ev.code} (${formatINR(saved)}) — would leave total spending above ${formatINR(revisedBudget)}`,
+            `Cancel ${ev.priority}-priority upcoming event ${ev.code} to protect higher-priority & Completed events`,
+          ],
+          whySelected: `Lowest-priority highest-cost upcoming event cancelled to bring total spending under ${formatINR(revisedBudget)}.`,
+          financialImpact: `Saved ${formatINR(saved)} (running total now ${formatINR(currentSpending)} / ${formatINR(revisedBudget)})`,
+          attendeesAccommodated: 0,
+          constraintsChecked: ['Completed events preserved', 'Higher-priority events prioritized', `Total spend ≤ ${formatINR(revisedBudget)}`],
+          unresolvedItems: `${ev.expectedAttendance} attendees displaced due to ${formatINR(budgetBefore - revisedBudget)} sponsorship shortfall.`,
+        });
         decisionHighlights.push(
           `Cancelled ${ev.code} (${ev.priority}, saved ${formatINR(saved)}) to fit revised budget ${formatINR(revisedBudget)}.`
         );
@@ -882,4 +993,132 @@ export async function runNextOfficialDemoStep() {
     new Error('All 3 official demo disruptions have already been applied. Click "Reset Demo" to replay.'),
     { statusCode: 400 }
   );
+}
+
+/**
+ * Scenario E: Real-time alternative venue evaluator (e.g., 200-person workshop).
+ * Evaluates EVERY venue against open status, capacity, time-slot conflict, volunteer shift availability,
+ * resource availability, and revised budget ceiling — never assigning capacity < expectedAttendance.
+ */
+export async function evaluateAlternativeVenues({
+  eventCode = 'EVT-WS200',
+  attendance = 200,
+  date = '2026-12-21',
+  startTime = '11:30',
+  endTime = '13:30',
+  requiredVolunteers = 3,
+} = {}) {
+  const [settings, venues, volunteers, resources, events] = await Promise.all([
+    getOrCreateSettings(),
+    Venue.find().sort({ capacity: 1 }).lean(),
+    Volunteer.find().sort({ code: 1 }).lean(),
+    Resource.find().lean(),
+    Event.find().lean(),
+  ]);
+
+  const targetEvent = events.find((e) => e.code.toUpperCase() === String(eventCode).toUpperCase()) || null;
+  const reqAttendance = Number(targetEvent?.expectedAttendance || attendance) || 200;
+  const reqVols = Number(targetEvent?.requiredVolunteers ?? requiredVolunteers) || 2;
+  const slotDate = targetEvent?.date || date;
+  const slotStart = targetEvent?.startTime || startTime;
+  const slotEnd = targetEvent?.endTime || endTime;
+  const excludeIds = targetEvent ? new Set([String(targetEvent._id)]) : new Set();
+  const revisedBudget = getEffectiveBudget(settings);
+  const currentSpending = events
+    .filter((e) => e.status !== 'Cancelled' && (!targetEvent || String(e._id) !== String(targetEvent._id)))
+    .reduce((s, e) => s + getEventCost(e), 0);
+  const venuesById = new Map(venues.map((v) => [String(v._id), v]));
+
+  // Check resource availability for the target event's allocations at this slot
+  const resById = new Map(resources.map((r) => [String(r._id), r]));
+  const resourceChecks = [];
+  let resourcesOk = true;
+  if (targetEvent?.resourceAllocations?.length) {
+    const probe = { date: slotDate, startTime: slotStart, endTime: slotEnd };
+    for (const alloc of targetEvent.resourceAllocations) {
+      const resObj = resById.get(String(alloc.resource));
+      if (!resObj) continue;
+      let usedDuringSlot = 0;
+      for (const other of events) {
+        if (other.status === 'Cancelled' || excludeIds.has(String(other._id))) continue;
+        if (!eventsOverlap(probe, other)) continue;
+        const match = (other.resourceAllocations || []).find((ra) => String(ra.resource) === String(resObj._id));
+        if (match) usedDuringSlot += Number(match.quantity) || 0;
+      }
+      const available = Math.max(0, resObj.totalQuantity - usedDuringSlot);
+      const ok = resObj.condition !== 'Maintenance' && available >= alloc.quantity;
+      if (!ok) resourcesOk = false;
+      resourceChecks.push({
+        code: resObj.code,
+        name: resObj.name,
+        required: alloc.quantity,
+        available,
+        condition: resObj.condition,
+        ok,
+      });
+    }
+  }
+
+  const chosenVols = pickVolunteersForSlot(reqVols, slotDate, slotStart, slotEnd, volunteers, events, targetEvent?._id);
+  const staffingOk = Array.isArray(chosenVols) && chosenVols.length >= reqVols;
+
+  const evaluations = venues.map((v) => {
+    const isCurrent = targetEvent && String(targetEvent.venueRef) === String(v._id);
+    const openOk = v.status === 'Available';
+    const capacityOk = Number(v.capacity) >= reqAttendance;
+    const freeOk = isCurrent ? true : isVenueFree(v._id, slotDate, slotStart, slotEnd, events, excludeIds);
+    const estCost = targetEvent
+      ? computeVenueAdjustedCost(targetEvent, v, venuesById)
+      : Math.round(Number(v.hourlyOperatingCost) * eventDurationHours({ startTime: slotStart, endTime: slotEnd }));
+    const budgetOk = currentSpending + estCost <= revisedBudget;
+
+    const reasons = [];
+    if (!openOk) reasons.push('Venue is Closed');
+    if (!capacityOk) reasons.push(`Capacity ${v.capacity} < ${reqAttendance} required`);
+    if (!freeOk) reasons.push('Already booked during this time slot');
+    if (!staffingOk) reasons.push(`Insufficient shift-eligible volunteers (need ${reqVols})`);
+    if (!resourcesOk) reasons.push('Resource shortage during this slot');
+    if (!budgetOk) reasons.push(`Projected spend exceeds revised budget ${formatINR(revisedBudget)}`);
+
+    const feasible = openOk && capacityOk && freeOk && staffingOk && resourcesOk && budgetOk;
+    return {
+      venueId: v._id,
+      code: v.code,
+      name: v.name,
+      capacity: v.capacity,
+      status: v.status,
+      hourlyOperatingCost: v.hourlyOperatingCost,
+      estimatedEventCost: estCost,
+      isCurrent,
+      checks: { openOk, capacityOk, freeOk, staffingOk, resourcesOk, budgetOk },
+      feasible,
+      rejectionReasons: reasons,
+    };
+  });
+
+  const feasibleOptions = evaluations
+    .filter((e) => e.feasible && !e.isCurrent)
+    .sort((a, b) => a.capacity - b.capacity || a.estimatedEventCost - b.estimatedEventCost);
+
+  const recommended = feasibleOptions[0] || evaluations.find((e) => e.feasible) || null;
+
+  return {
+    event: targetEvent
+      ? { code: targetEvent.code, title: targetEvent.title, currentVenue: targetEvent.venue, expectedAttendance: reqAttendance }
+      : { code: eventCode, title: `${reqAttendance}-Attendee Workshop`, currentVenue: 'Unassigned', expectedAttendance: reqAttendance },
+    slot: { date: slotDate, startTime: slotStart, endTime: slotEnd },
+    revisedBudget,
+    requiredVolunteers: reqVols,
+    availableVolunteerCount: chosenVols ? chosenVols.length : 0,
+    resourceChecks,
+    recommended,
+    alternatives: evaluations,
+    explanation: {
+      problemDetected: `Need a feasible venue for ${reqAttendance} attendees on ${slotDate} (${slotStart}-${slotEnd}).`,
+      whySelected: recommended
+        ? `Selected ${recommended.name} (${recommended.code}, capacity ${recommended.capacity}) — smallest available, unbooked, affordable, staffed, and resource-ready venue with capacity ≥ ${reqAttendance}.`
+        : `No open venue meets all hard constraints for ${reqAttendance} attendees at this slot; search alternate time slot or cancel.`,
+      rejectedUnderCapacity: evaluations.filter((e) => !e.checks.capacityOk).map((e) => `${e.name} (cap ${e.capacity})`),
+    },
+  };
 }

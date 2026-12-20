@@ -16,7 +16,7 @@ export async function getReportsOverview(req, res, next) {
       Alert.find().sort({ detectedAt: -1 }).lean(),
     ]);
 
-    const totalBudget = Number(settings.totalBudget) || 500000;
+    const totalBudget = Number(settings.revisedBudget ?? settings.totalBudget) || 500000;
     const totalActual = expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
     const totalPlanned = expenses.reduce((s, e) => s + (Number(e.plannedAmount) || 0), 0);
 

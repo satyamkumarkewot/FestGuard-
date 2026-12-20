@@ -75,6 +75,16 @@ const changeLogSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    explanation: {
+      problemDetected: { type: String, default: '' },
+      affectedEntities: { type: [String], default: [] },
+      alternativesConsidered: { type: [String], default: [] },
+      whySelected: { type: String, default: '' },
+      financialImpact: { type: String, default: '' },
+      attendeesAccommodated: { type: Number, default: 0 },
+      constraintsChecked: { type: [String], default: [] },
+      unresolvedItems: { type: String, default: 'None' },
+    },
     timestamp: {
       type: Date,
       default: Date.now,

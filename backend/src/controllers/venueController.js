@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import Venue from '../models/Venue.js';
 import Event from '../models/Event.js';
 import { runCrisisScan } from '../services/crisisEngine.js';
+import { createWithUniqueCode, safeRunCrisisScan } from '../utils/codeGen.js';
 
 export async function listVenues(req, res, next) {
   try {
@@ -58,14 +60,20 @@ export async function listVenues(req, res, next) {
 export async function createVenue(req, res, next) {
   try {
     const { code, name, capacity, type, status, hourlyOperatingCost, facilities, location, notes } = req.body;
-    let venCode = code ? String(code).trim().toUpperCase() : null;
-    if (!venCode) {
-      const count = await Venue.countDocuments();
-      venCode = `VEN-${String(count + 1).padStart(2, '0')}`;
-      while (await Venue.exists({ code: venCode })) {
-        venCode = `VEN-${Math.floor(100 + Math.random() * 899)}`;
-      }
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ message: 'Venue name is required.' });
     }
+    const cap = Number(capacity);
+    if (Number.isNaN(cap) || cap < 1) {
+      return res.status(400).json({ message: 'Venue capacity must be at least 1.' });
+    }
+    const cost = Number(hourlyOperatingCost ?? 2000);
+    if (Number.isNaN(cost) || cost < 0) {
+      return res.status(400).json({ message: 'Hourly operating cost cannot be negative.' });
+    }
+
+    const trimmedCode = code ? String(code).trim().toUpperCase() : '';
+
     const cleanFacilities = Array.isArray(facilities)
       ? facilities.map((f) => String(f).trim()).filter(Boolean)
       : String(facilities || '')
@@ -73,18 +81,18 @@ export async function createVenue(req, res, next) {
           .map((f) => f.trim())
           .filter(Boolean);
 
-    const created = await Venue.create({
+    const created = await createWithUniqueCode(Venue, 'VEN', trimmedCode, (venCode) => ({
       code: venCode,
-      name,
-      capacity: Number(capacity) || 100,
+      name: String(name).trim(),
+      capacity: cap,
       type: type || 'Hall',
       status: status || 'Available',
-      hourlyOperatingCost: Number(hourlyOperatingCost) || 2000,
+      hourlyOperatingCost: cost,
       facilities: cleanFacilities,
-      location: location || 'Main Campus',
-      notes: notes || '',
-    });
-    await runCrisisScan();
+      location: String(location || 'Main Campus').trim(),
+      notes: String(notes || '').trim(),
+    }));
+    await safeRunCrisisScan(runCrisisScan, 'createVenue');
     res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -93,24 +101,41 @@ export async function createVenue(req, res, next) {
 
 export async function updateVenue(req, res, next) {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid venue ID.' });
+    }
     const venue = await Venue.findById(req.params.id);
     if (!venue) return res.status(404).json({ message: 'Venue not found.' });
 
     const fields = ['code', 'name', 'capacity', 'type', 'status', 'hourlyOperatingCost', 'facilities', 'location', 'closedReason', 'notes'];
     for (const f of fields) {
-      if (req.body[f] !== undefined) {
-        if (f === 'facilities') {
-          venue[f] = Array.isArray(req.body[f])
-            ? req.body[f].map((s) => String(s).trim()).filter(Boolean)
-            : String(req.body[f] || '')
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-        } else if (f === 'capacity' || f === 'hourlyOperatingCost') {
-          venue[f] = Number(req.body[f]) || 0;
-        } else {
-          venue[f] = req.body[f];
+      if (req.body[f] === undefined) continue;
+      if (f === 'facilities') {
+        venue[f] = Array.isArray(req.body[f])
+          ? req.body[f].map((s) => String(s).trim()).filter(Boolean)
+          : String(req.body[f] || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+      } else if (f === 'capacity') {
+        const cap = Number(req.body[f]);
+        if (Number.isNaN(cap) || cap < 1) {
+          return res.status(400).json({ message: 'Venue capacity must be at least 1.' });
         }
+        venue[f] = cap;
+      } else if (f === 'hourlyOperatingCost') {
+        const cost = Number(req.body[f]);
+        if (Number.isNaN(cost) || cost < 0) {
+          return res.status(400).json({ message: 'Hourly operating cost cannot be negative.' });
+        }
+        venue[f] = cost;
+      } else if (f === 'code') {
+        if (String(req.body[f]).trim()) venue[f] = String(req.body[f]).trim().toUpperCase();
+      } else if (f === 'name') {
+        if (!String(req.body[f]).trim()) return res.status(400).json({ message: 'Venue name cannot be empty.' });
+        venue[f] = String(req.body[f]).trim();
+      } else {
+        venue[f] = req.body[f];
       }
     }
     if (venue.status === 'Closed' && !venue.closedAt) venue.closedAt = new Date();
@@ -120,12 +145,11 @@ export async function updateVenue(req, res, next) {
     }
     await venue.save();
 
-    // Sync cached venueCapacity/name on linked events
     await Event.updateMany(
       { venueRef: venue._id },
       { $set: { venue: venue.name, venueCapacity: venue.capacity } }
     );
-    await runCrisisScan();
+    await safeRunCrisisScan(runCrisisScan, 'updateVenue');
     res.json(venue);
   } catch (err) {
     next(err);
@@ -134,6 +158,9 @@ export async function updateVenue(req, res, next) {
 
 export async function toggleVenueStatus(req, res, next) {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid venue ID.' });
+    }
     const { status, closedReason } = req.body;
     if (!['Available', 'Closed'].includes(status)) {
       return res.status(400).json({ message: 'Status must be Available or Closed.' });
@@ -144,7 +171,7 @@ export async function toggleVenueStatus(req, res, next) {
     venue.closedReason = status === 'Closed' ? closedReason || 'Closed by administrator' : '';
     venue.closedAt = status === 'Closed' ? new Date() : null;
     await venue.save();
-    await runCrisisScan();
+    await safeRunCrisisScan(runCrisisScan, 'toggleVenueStatus');
     res.json(venue);
   } catch (err) {
     next(err);
@@ -153,10 +180,13 @@ export async function toggleVenueStatus(req, res, next) {
 
 export async function deleteVenue(req, res, next) {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid venue ID.' });
+    }
     const venue = await Venue.findByIdAndDelete(req.params.id);
     if (!venue) return res.status(404).json({ message: 'Venue not found.' });
     await Event.updateMany({ venueRef: venue._id }, { $set: { venueRef: null } });
-    await runCrisisScan();
+    await safeRunCrisisScan(runCrisisScan, 'deleteVenue');
     res.json({ message: `Venue ${venue.name} deleted.` });
   } catch (err) {
     next(err);

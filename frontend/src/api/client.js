@@ -1,8 +1,15 @@
 import axios from 'axios';
 
+function resolveBaseURL() {
+  const raw = (import.meta.env.VITE_API_URL || '').trim();
+  if (!raw) return '/api';
+  const cleaned = raw.replace(/\/+$/, '');
+  return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
+}
+
 const api = axios.create({
-  baseURL: '/api',
-  timeout: 20000,
+  baseURL: resolveBaseURL(),
+  timeout: 45000,
 });
 
 api.interceptors.request.use((config) => {
@@ -14,7 +21,15 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (res) => res,
+  (res) => {
+    const ct = res.headers?.['content-type'] || '';
+    if (typeof res.data === 'string' && ct.includes('text/html')) {
+      return Promise.reject(
+        new Error('API endpoint returned HTML instead of JSON. Check VITE_API_URL in your deployment environment variables.')
+      );
+    }
+    return res;
+  },
   (err) => {
     if (err.response?.status === 401 && !window.location.pathname.startsWith('/login')) {
       localStorage.removeItem('festguard_token');

@@ -4,6 +4,7 @@ import ScheduleRevision from '../models/ScheduleRevision.js';
 import { validateCurrentSchedule } from '../services/constraintValidator.js';
 import { resetOfficialScenarioData } from '../services/demoScenarioSeeder.js';
 import {
+  evaluateAlternativeVenues,
   generateBaselineSchedule,
   processDisruption,
   runNextOfficialDemoStep,
@@ -113,6 +114,15 @@ export async function getScore(req, res, next) {
   try {
     const score = await computeCaseScore();
     res.json(score);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function findAlternativeVenue(req, res, next) {
+  try {
+    const result = await evaluateAlternativeVenues(req.body || {});
+    res.json(result);
   } catch (err) {
     next(err);
   }

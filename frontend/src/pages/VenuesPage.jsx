@@ -48,6 +48,7 @@ export default function VenuesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -63,7 +64,7 @@ export default function VenuesPage() {
           search: search.trim() || undefined,
         },
       });
-      setVenues(res.data);
+      setVenues(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       setError(extractErrorMessage(err, 'Failed to load venues.'));
     } finally {
@@ -77,12 +78,14 @@ export default function VenuesPage() {
 
   const openAdd = () => {
     setEditing(null);
+    setFormError('');
     setForm(EMPTY_FORM);
     setModalOpen(true);
   };
 
   const openEdit = (v) => {
     setEditing(v);
+    setFormError('');
     setForm({
       code: v.code || '',
       name: v.name || '',
@@ -114,14 +117,18 @@ export default function VenuesPage() {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    setFormError('');
     if (!form.name.trim() || Number(form.capacity) < 1) {
-      showToast('Valid venue name and positive capacity are required.', 'warning');
+      const msg = 'Valid venue name and positive capacity are required.';
+      setFormError(msg);
+      showToast(msg, 'warning');
       return;
     }
     setSaving(true);
     try {
       const payload = {
         ...form,
+        code: form.code?.trim() ? form.code.trim().toUpperCase() : undefined,
         capacity: Number(form.capacity),
         hourlyOperatingCost: Number(form.hourlyOperatingCost) || 0,
       };
@@ -130,13 +137,15 @@ export default function VenuesPage() {
         showToast('Venue updated & constraints rescanned.');
       } else {
         await api.post('/venues', payload);
-        showToast('Venue added to campus catalog.');
+        showToast('Venue added to MongoDB.');
       }
       setModalOpen(false);
       await loadData();
       notifyDataChanged();
     } catch (err) {
-      showToast(extractErrorMessage(err), 'error');
+      const msg = extractErrorMessage(err, 'Failed to save venue.');
+      setFormError(msg);
+      showToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -206,6 +215,7 @@ export default function VenuesPage() {
           </select>
         </div>
         <button
+          type="button"
           onClick={openAdd}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-navy-900 text-white text-sm font-semibold hover:bg-navy-800"
         >
@@ -421,6 +431,13 @@ export default function VenuesPage() {
               />
             </div>
           </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
             <button

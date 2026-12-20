@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   applyDisruption,
   buildBaseline,
+  findAlternativeVenue,
   getRevisionByNumber,
   getScore,
   getValidation,
@@ -27,5 +28,6 @@ router.get('/revisions/:updateNumber', getRevisionByNumber);
 router.get('/changelog', listChangeLogs);
 router.get('/validate', getValidation);
 router.get('/score', getScore);
+router.post('/scenarios/find-venue', findAlternativeVenue);
 
 export default router;

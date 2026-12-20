@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export default function Modal({ isOpen, onClose, title, subtitle, size = 'lg', children }) {
@@ -7,11 +8,12 @@ export default function Modal({ isOpen, onClose, title, subtitle, size = 'lg', c
     const onKey = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
+    const prevOverflow = document.body.style.overflow;
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevOverflow;
     };
   }, [isOpen, onClose]);
 
@@ -24,15 +26,20 @@ export default function Modal({ isOpen, onClose, title, subtitle, size = 'lg', c
     xl: 'max-w-4xl',
   }[size] || 'max-w-2xl';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/60 backdrop-blur-xs animate-fade-in">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-navy-950/60 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label={typeof title === 'string' ? title : 'Dialog'}
+    >
       <div
         className="fixed inset-0"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className={`relative w-full ${sizeClass} bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col animate-scale-in`}
+        className={`relative z-10 w-full ${sizeClass} bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col animate-scale-in`}
       >
         <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-slate-200/80 shrink-0">
           <div>
@@ -40,6 +47,7 @@ export default function Modal({ isOpen, onClose, title, subtitle, size = 'lg', c
             {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
             aria-label="Close modal"
@@ -51,4 +59,10 @@ export default function Modal({ isOpen, onClose, title, subtitle, size = 'lg', c
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined' || !document.body) {
+    return modalContent;
+  }
+
+  return createPortal(modalContent, document.body);
 }

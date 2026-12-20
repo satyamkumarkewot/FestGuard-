@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import Layout from './components/Layout';
 import LoadingSpinner from './components/LoadingSpinner';
+import ErrorBoundary from './components/ErrorBoundary';
 
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
@@ -28,36 +29,43 @@ function ProtectedRoute({ children }) {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <ToastProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Layout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="planner" element={<CrisisPlannerPage />} />
-              <Route path="scoring" element={<ScoringPage />} />
-              <Route path="venues" element={<VenuesPage />} />
-              <Route path="budget" element={<BudgetPage />} />
-              <Route path="events" element={<EventsPage />} />
-              <Route path="volunteers" element={<VolunteersPage />} />
-              <Route path="resources" element={<ResourcesPage />} />
-              <Route path="crises" element={<CrisesPage />} />
-              <Route path="recommendations" element={<RecommendationsPage />} />
-              <Route path="reports" element={<ReportsPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </ToastProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ToastProvider>
+          <BrowserRouter
+            future={{
+              v7_startTransition: true,
+              v7_relativeSplatPath: true,
+            }}
+          >
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <Layout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="planner" element={<CrisisPlannerPage />} />
+                <Route path="scoring" element={<ScoringPage />} />
+                <Route path="venues" element={<VenuesPage />} />
+                <Route path="budget" element={<BudgetPage />} />
+                <Route path="events" element={<EventsPage />} />
+                <Route path="volunteers" element={<VolunteersPage />} />
+                <Route path="resources" element={<ResourcesPage />} />
+                <Route path="crises" element={<CrisesPage />} />
+                <Route path="recommendations" element={<RecommendationsPage />} />
+                <Route path="reports" element={<ReportsPage />} />
+                <Route path="settings" element={<SettingsPage />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </ToastProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

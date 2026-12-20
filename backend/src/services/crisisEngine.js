@@ -153,15 +153,34 @@ export async function runCrisisScan() {
   ]);
 
   const detected = [];
+  const initialBudget = Number(settings.initialBudget) || 500000;
   const totalBudget = Number(settings.revisedBudget ?? settings.totalBudget) || 500000;
   const totalActual = expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const standaloneActual = expenses
+    .filter((e) => !e.event)
+    .reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
   const scheduleSpending = events
     .filter((e) => e.status !== 'Cancelled')
     .reduce((s, e) => s + (Number(e.operatingCost) || Number(e.plannedBudget) || 0), 0);
-  const effectiveSpend = scheduleSpending > 0 ? scheduleSpending : totalActual;
+  const effectiveSpend = scheduleSpending > 0 ? scheduleSpending + standaloneActual : totalActual;
   const totalPlanned = expenses.reduce((s, e) => s + (Number(e.plannedAmount) || 0), 0);
   const remainingBudget = totalBudget - effectiveSpend;
   const utilizationPct = totalBudget > 0 ? (effectiveSpend / totalBudget) * 100 : 0;
+
+  if (totalBudget < initialBudget) {
+    const cut = initialBudget - totalBudget;
+    const pctCut = Math.round((cut / Math.max(1, initialBudget)) * 100);
+    detected.push({
+      fingerprint: 'budget:sponsor:reduction',
+      type: 'Low Budget',
+      severity: pctCut >= 25 ? 'Critical' : 'Warning',
+      title: `Budget Reduced by ${pctCut}% (${formatINR(cut)} Cut)`,
+      message: `Available festival budget dropped from ${formatINR(initialBudget)} to ${formatINR(totalBudget)} following sponsorship withdrawal/revision. Remaining funds: ${formatINR(remainingBudget)}.`,
+      entityType: 'Budget',
+      entityIds: ['festival-budget'],
+      metrics: { initialBudget, revisedBudget: totalBudget, reductionAmount: cut, reductionPct: pctCut, remainingBudget },
+    });
+  }
 
   // 1. Overall Festival Budget Rules
   if (effectiveSpend > totalBudget) {
@@ -464,53 +483,62 @@ export async function runCrisisScan() {
     }
   }
 
-  // Sync with Alert collection
+  // Sync with Alert collection using atomic upserts (prevents E11000 duplicate fingerprint races on concurrent POSTs)
   const now = new Date();
-  const activeFingerprints = new Set(detected.map((d) => d.fingerprint));
-  const existingAlerts = await Alert.find();
+  const dedupedDetected = Array.from(new Map(detected.map((d) => [d.fingerprint, d])).values());
+  const activeFingerprints = new Set(dedupedDetected.map((d) => d.fingerprint));
+  const existingAlerts = await Alert.find().lean();
   const existingByFp = new Map(existingAlerts.map((a) => [a.fingerprint, a]));
 
-  const upserts = [];
-  for (const item of detected) {
+  const ops = [];
+  for (const item of dedupedDetected) {
     const existing = existingByFp.get(item.fingerprint);
-    if (existing) {
-      existing.type = item.type;
-      existing.severity = item.severity;
-      existing.title = item.title;
-      existing.message = item.message;
-      existing.entityType = item.entityType;
-      existing.entityIds = item.entityIds;
-      existing.metrics = item.metrics;
-      existing.lastSeenAt = now;
-      if (existing.status === 'Resolved') {
-        existing.status = 'Active';
-        existing.resolvedAt = null;
-        existing.resolutionNote = '';
-        existing.detectedAt = now;
-      }
-      upserts.push(existing.save());
-    } else {
-      upserts.push(
-        Alert.create({
-          ...item,
-          status: 'Active',
-          detectedAt: now,
-          lastSeenAt: now,
-        })
-      );
+    const shouldReopen = !existing || existing.status === 'Resolved';
+    const setFields = {
+      type: item.type,
+      severity: item.severity,
+      title: item.title,
+      message: item.message,
+      entityType: item.entityType,
+      entityIds: item.entityIds,
+      metrics: item.metrics,
+      lastSeenAt: now,
+    };
+    if (shouldReopen) {
+      setFields.status = 'Active';
+      setFields.resolvedAt = null;
+      setFields.resolutionNote = '';
+      setFields.detectedAt = now;
     }
+    ops.push({
+      updateOne: {
+        filter: { fingerprint: item.fingerprint },
+        update: { $set: setFields },
+        upsert: true,
+      },
+    });
   }
 
   for (const existing of existingAlerts) {
     if (!activeFingerprints.has(existing.fingerprint) && existing.status !== 'Resolved') {
-      existing.status = 'Resolved';
-      existing.resolvedAt = now;
-      existing.resolutionNote = 'Automatically cleared by crisis scan — issue no longer detected.';
-      upserts.push(existing.save());
+      ops.push({
+        updateOne: {
+          filter: { _id: existing._id },
+          update: {
+            $set: {
+              status: 'Resolved',
+              resolvedAt: now,
+              resolutionNote: 'Automatically cleared by crisis scan — issue no longer detected.',
+            },
+          },
+        },
+      });
     }
   }
 
-  await Promise.all(upserts);
+  if (ops.length > 0) {
+    await Alert.bulkWrite(ops, { ordered: false });
+  }
 
   const activeAlerts = await Alert.find({ status: { $in: ['Active', 'Acknowledged'] } })
     .sort({ createdAt: -1 })

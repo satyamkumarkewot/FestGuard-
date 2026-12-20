@@ -44,12 +44,17 @@ export async function buildDashboardSummary() {
   const totalBudget = revisedBudget;
 
   const totalLoggedExpenses = expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const standaloneExpenses = expenses
+    .filter((e) => !e.event)
+    .reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
   const totalPlannedExpenses = expenses.reduce((s, e) => s + (Number(e.plannedAmount) || 0), 0);
   const scheduleSpending = events
     .filter((e) => e.status !== 'Cancelled')
     .reduce((s, e) => s + getEventCost(e), 0);
 
-  const totalExpenses = scheduleSpending > 0 ? scheduleSpending : totalLoggedExpenses;
+  // Include both active schedule operating costs AND any standalone overhead expenses so
+  // Expense CRUD on Budget Page and Disruption Cuts on Crisis Planner stay in perfect sync!
+  const totalExpenses = (scheduleSpending > 0 ? scheduleSpending : 0) + standaloneExpenses || totalLoggedExpenses;
   const remainingBudget = revisedBudget - totalExpenses;
   const budgetUtilizationPct = revisedBudget > 0 ? Math.round((totalExpenses / revisedBudget) * 1000) / 10 : 0;
 

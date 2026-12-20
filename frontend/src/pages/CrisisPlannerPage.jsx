@@ -15,9 +15,13 @@ import {
   MicOff,
   Building2,
   TrendingDown,
+  Search,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import api from '../api/client';
 import Badge from '../components/Badge';
+import Modal from '../components/Modal';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EmptyState from '../components/EmptyState';
 import { useToast } from '../components/Toast';
@@ -38,6 +42,26 @@ export default function CrisisPlannerPage() {
   const [activeTab, setActiveTab] = useState('schedule'); // schedule | changelog | validation
   const [selectedUpdate, setSelectedUpdate] = useState(null);
   const [logFilterUpdate, setLogFilterUpdate] = useState('All');
+  const [expandedLogId, setExpandedLogId] = useState(null);
+  const [venueEvalOpen, setVenueEvalOpen] = useState(false);
+  const [venueEvalLoading, setVenueEvalLoading] = useState(false);
+  const [venueEvalData, setVenueEvalData] = useState(null);
+
+  const handleEvaluateWorkshopVenues = async () => {
+    setVenueEvalOpen(true);
+    setVenueEvalLoading(true);
+    try {
+      const res = await api.post('/planner/scenarios/find-venue', {
+        eventCode: 'EVT-WS200',
+        attendance: 200,
+      });
+      setVenueEvalData(res.data);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Failed to evaluate alternative venues.'), 'error');
+    } finally {
+      setVenueEvalLoading(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -328,6 +352,12 @@ export default function CrisisPlannerPage() {
                 <p className="font-bold text-slate-900">{demoWsRow.date} {demoWsRow.timeSlot}</p>
               </div>
               <Badge variant={demoWsRow.status} dot>{demoWsRow.status}</Badge>
+              <button
+                onClick={handleEvaluateWorkshopVenues}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 transition-colors"
+              >
+                <Search className="w-3.5 h-3.5" /> Evaluate All Venues
+              </button>
             </div>
           </div>
         </div>
@@ -527,39 +557,105 @@ export default function CrisisPlannerPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredLogs.map((l) => (
-                    <tr key={l._id} className="hover:bg-slate-50 align-top">
-                      <td className="px-4 py-3 font-extrabold text-navy-900 whitespace-nowrap">
-                        #{l.updateNumber}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <p className="font-bold text-slate-900">{l.eventCode}</p>
-                        <p className="text-[11px] text-slate-500 truncate max-w-[150px]">{l.eventTitle}</p>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                        <p className="font-medium">{l.previousVenue}</p>
-                        <p className="text-[11px] text-slate-400">{l.previousSlot}</p>
-                      </td>
-                      <td className="px-4 py-3 text-slate-800 whitespace-nowrap">
-                        <p className="font-bold">{l.newVenue}</p>
-                        <p className="text-[11px] text-slate-500">{l.newSlot}</p>
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
-                        <span className="text-slate-400 line-through mr-1">{formatINR(l.previousCost)}</span>
-                        <span className="font-bold text-slate-900">{formatINR(l.revisedCost)}</span>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">
-                        {l.staffingChange}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant={l.eventStatus} dot>{l.eventStatus}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 leading-relaxed">
-                        {l.reason}
-                        <p className="text-[10px] text-slate-400 mt-1">{formatDateTime(l.timestamp)}</p>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredLogs.map((l) => {
+                    const isOpen = expandedLogId === l._id;
+                    const exp = l.explanation || {};
+                    const hasExplanation = Boolean(exp.problemDetected || exp.whySelected || (exp.alternativesConsidered || []).length);
+                    return (
+                      <React.Fragment key={l._id}>
+                        <tr className="hover:bg-slate-50 align-top">
+                          <td className="px-4 py-3 font-extrabold text-navy-900 whitespace-nowrap">
+                            #{l.updateNumber}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <p className="font-bold text-slate-900">{l.eventCode}</p>
+                            <p className="text-[11px] text-slate-500 truncate max-w-[150px]">{l.eventTitle}</p>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                            <p className="font-medium">{l.previousVenue}</p>
+                            <p className="text-[11px] text-slate-400">{l.previousSlot}</p>
+                          </td>
+                          <td className="px-4 py-3 text-slate-800 whitespace-nowrap">
+                            <p className="font-bold">{l.newVenue}</p>
+                            <p className="text-[11px] text-slate-500">{l.newSlot}</p>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                            <span className="text-slate-400 line-through mr-1">{formatINR(l.previousCost)}</span>
+                            <span className="font-bold text-slate-900">{formatINR(l.revisedCost)}</span>
+                          </td>
+                          <td className="px-4 py-3 font-medium text-slate-700 whitespace-nowrap">
+                            {l.staffingChange}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant={l.eventStatus} dot>{l.eventStatus}</Badge>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600 leading-relaxed">
+                            <p>{l.reason}</p>
+                            <div className="mt-1.5 flex items-center justify-between gap-2">
+                              <p className="text-[10px] text-slate-400">{formatDateTime(l.timestamp)}</p>
+                              {hasExplanation && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedLogId(isOpen ? null : l._id)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 hover:text-indigo-900"
+                                >
+                                  {isOpen ? 'Hide' : 'Why?'} Explanation
+                                  {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                        {isOpen && hasExplanation && (
+                          <tr className="bg-indigo-50/40">
+                            <td colSpan={8} className="px-5 py-4">
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                                <div className="p-3 rounded-xl bg-white border border-indigo-100">
+                                  <p className="text-[10px] font-bold uppercase text-indigo-600">Problem Detected</p>
+                                  <p className="mt-1 text-slate-700">{exp.problemDetected || '-'}</p>
+                                </div>
+                                <div className="p-3 rounded-xl bg-white border border-indigo-100">
+                                  <p className="text-[10px] font-bold uppercase text-indigo-600">Why Selected</p>
+                                  <p className="mt-1 text-slate-700">{exp.whySelected || l.reason}</p>
+                                </div>
+                                <div className="p-3 rounded-xl bg-white border border-indigo-100">
+                                  <p className="text-[10px] font-bold uppercase text-indigo-600">Financial Impact &amp; Capacity</p>
+                                  <p className="mt-1 font-semibold text-slate-900">{exp.financialImpact}</p>
+                                  <p className="text-slate-500 mt-0.5">Attendees accommodated: <strong>{exp.attendeesAccommodated ?? 0}</strong></p>
+                                </div>
+                                <div className="p-3 rounded-xl bg-white border border-indigo-100">
+                                  <p className="text-[10px] font-bold uppercase text-indigo-600">Unresolved Items</p>
+                                  <p className="mt-1 text-slate-700">{exp.unresolvedItems || 'None'}</p>
+                                </div>
+                                {(exp.alternativesConsidered || []).length > 0 && (
+                                  <div className="p-3 rounded-xl bg-white border border-indigo-100 md:col-span-2">
+                                    <p className="text-[10px] font-bold uppercase text-indigo-600">Alternatives Considered</p>
+                                    <ul className="mt-1 list-disc list-inside text-slate-700 space-y-0.5">
+                                      {exp.alternativesConsidered.map((alt, i) => (
+                                        <li key={i}>{alt}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {(exp.constraintsChecked || []).length > 0 && (
+                                  <div className="p-3 rounded-xl bg-white border border-indigo-100 md:col-span-2">
+                                    <p className="text-[10px] font-bold uppercase text-indigo-600">Constraints Checked</p>
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                      {exp.constraintsChecked.map((c, i) => (
+                                        <span key={i} className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold ring-1 ring-emerald-200">
+                                          ✓ {c}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -632,6 +728,71 @@ export default function CrisisPlannerPage() {
           )}
         </div>
       )}
+      {/* Scenario E: Live 200-Person Workshop Venue Evaluator Modal */}
+      <Modal
+        isOpen={venueEvalOpen}
+        onClose={() => setVenueEvalOpen(false)}
+        title="Alternative Venue Evaluation — 200-Attendee Workshop"
+        subtitle="Real-time hard constraint check across all 10 venues (capacity, open status, slot booking, resources, staffing, budget)."
+        size="xl"
+      >
+        {venueEvalLoading ? (
+          <LoadingSpinner label="Evaluating all 10 venues against live MongoDB constraints..." />
+        ) : venueEvalData ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 space-y-1">
+              <p className="font-bold text-sm">{venueEvalData.event.code}: {venueEvalData.event.title}</p>
+              <p><strong>Slot:</strong> {venueEvalData.slot.date} {venueEvalData.slot.startTime}-{venueEvalData.slot.endTime} · <strong>Attendance:</strong> {venueEvalData.event.expectedAttendance} · <strong>Revised Budget:</strong> {formatINR(venueEvalData.revisedBudget)}</p>
+              <p className="pt-1"><strong>Decision Explanation:</strong> {venueEvalData.explanation.whySelected}</p>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2.5">Venue</th>
+                    <th className="px-3 py-2.5 text-right">Cap</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Est. Cost</th>
+                    <th className="px-3 py-2.5">Result</th>
+                    <th className="px-3 py-2.5">Explanation / Rejection Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {venueEvalData.alternatives.map((a) => {
+                    const isBest = venueEvalData.recommended?.code === a.code;
+                    return (
+                      <tr key={a.code} className={isBest ? 'bg-emerald-50/70' : ''}>
+                        <td className="px-3 py-2.5 font-bold text-slate-900">
+                          {a.code} · {a.name}
+                          {a.isCurrent && <span className="ml-1.5 text-[10px] text-slate-500">(Current)</span>}
+                        </td>
+                        <td className={`px-3 py-2.5 text-right tabular-nums font-bold ${!a.checks.capacityOk ? 'text-rose-600' : 'text-slate-800'}`}>
+                          {a.capacity}
+                        </td>
+                        <td className="px-3 py-2.5"><Badge variant={a.status}>{a.status}</Badge></td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{formatINR(a.estimatedEventCost)}</td>
+                        <td className="px-3 py-2.5">
+                          {isBest ? (
+                            <Badge variant="Resolved">Recommended</Badge>
+                          ) : a.feasible ? (
+                            <Badge variant="Available">Feasible</Badge>
+                          ) : (
+                            <Badge variant="Critical">Rejected</Badge>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          {a.feasible ? 'Passed all 6 hard constraints' : a.rejectionReasons.join(' · ')}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

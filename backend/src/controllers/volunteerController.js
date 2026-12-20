@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import Volunteer from '../models/Volunteer.js';
 import Event from '../models/Event.js';
 import { analyzeVolunteers, runCrisisScan } from '../services/crisisEngine.js';
+import { createWithUniqueCode, safeRunCrisisScan } from '../utils/codeGen.js';
 
 export async function listVolunteers(req, res, next) {
   try {
@@ -45,15 +47,33 @@ export async function listVolunteers(req, res, next) {
 
 export async function createVolunteer(req, res, next) {
   try {
-    const { code, name, email, phone, department, role, skills, availability, availableDays, maxHours, notes } = req.body;
-    let volCode = code ? String(code).trim().toUpperCase() : null;
-    if (!volCode) {
-      const count = await Volunteer.countDocuments();
-      volCode = `VOL-${String(count + 1).padStart(2, '0')}`;
-      while (await Volunteer.exists({ code: volCode })) {
-        volCode = `VOL-${Math.floor(100 + Math.random() * 899)}`;
-      }
+    const {
+      code,
+      name,
+      email,
+      phone,
+      department,
+      role,
+      skills,
+      availability,
+      availableDays,
+      maxHours,
+      shiftStart,
+      shiftEnd,
+      notes,
+    } = req.body;
+
+    if (!name || !String(name).trim() || !email || !String(email).trim() || !department || !String(department).trim() || !role || !String(role).trim()) {
+      return res.status(400).json({ message: 'Name, email, department, and role are required.' });
     }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const existingEmail = await Volunteer.exists({ email: cleanEmail });
+    if (existingEmail) {
+      return res.status(409).json({ message: `Volunteer with email "${cleanEmail}" already exists.` });
+    }
+
+    const trimmedCode = code ? String(code).trim().toUpperCase() : '';
+
     const cleanSkills = Array.isArray(skills)
       ? skills.map((s) => String(s).trim()).filter(Boolean)
       : String(skills || '')
@@ -61,20 +81,27 @@ export async function createVolunteer(req, res, next) {
           .map((s) => s.trim())
           .filter(Boolean);
 
-    const created = await Volunteer.create({
+    const hours = Number(maxHours ?? 12);
+    if (Number.isNaN(hours) || hours < 1 || hours > 48) {
+      return res.status(400).json({ message: 'Max duty hours must be between 1 and 48.' });
+    }
+
+    const created = await createWithUniqueCode(Volunteer, 'VOL', trimmedCode, (volCode) => ({
       code: volCode,
-      name,
-      email,
-      phone,
-      department,
-      role,
+      name: String(name).trim(),
+      email: cleanEmail,
+      phone: String(phone || '').trim(),
+      department: String(department).trim(),
+      role: String(role).trim(),
       skills: cleanSkills,
       availability: availability || 'Available',
       availableDays: Array.isArray(availableDays) && availableDays.length ? availableDays : undefined,
-      maxHours: Number(maxHours) || 12,
-      notes,
-    });
-    await runCrisisScan();
+      maxHours: hours,
+      shiftStart: shiftStart && /^\d{2}:\d{2}$/.test(shiftStart) ? shiftStart : '08:00',
+      shiftEnd: shiftEnd && /^\d{2}:\d{2}$/.test(shiftEnd) ? shiftEnd : '22:00',
+      notes: String(notes || '').trim(),
+    }));
+    await safeRunCrisisScan(runCrisisScan, 'createVolunteer');
     res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -83,28 +110,40 @@ export async function createVolunteer(req, res, next) {
 
 export async function updateVolunteer(req, res, next) {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid volunteer ID.' });
+    }
     const vol = await Volunteer.findById(req.params.id);
     if (!vol) return res.status(404).json({ message: 'Volunteer not found.' });
 
-    const fields = ['code', 'name', 'email', 'phone', 'department', 'role', 'skills', 'availability', 'availableDays', 'maxHours', 'notes'];
+    const fields = ['code', 'name', 'email', 'phone', 'department', 'role', 'skills', 'availability', 'availableDays', 'maxHours', 'shiftStart', 'shiftEnd', 'notes'];
     for (const f of fields) {
-      if (req.body[f] !== undefined) {
-        if (f === 'skills') {
-          vol[f] = Array.isArray(req.body[f])
-            ? req.body[f].map((s) => String(s).trim()).filter(Boolean)
-            : String(req.body[f] || '')
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-        } else if (f === 'maxHours') {
-          vol[f] = Number(req.body[f]) || 12;
-        } else {
-          vol[f] = req.body[f];
+      if (req.body[f] === undefined) continue;
+      if (f === 'skills') {
+        vol[f] = Array.isArray(req.body[f])
+          ? req.body[f].map((s) => String(s).trim()).filter(Boolean)
+          : String(req.body[f] || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+      } else if (f === 'maxHours') {
+        const hours = Number(req.body[f]);
+        if (Number.isNaN(hours) || hours < 1 || hours > 48) {
+          return res.status(400).json({ message: 'Max duty hours must be between 1 and 48.' });
         }
+        vol[f] = hours;
+      } else if (f === 'email') {
+        vol[f] = String(req.body[f]).trim().toLowerCase();
+      } else if (f === 'code') {
+        if (String(req.body[f]).trim()) vol[f] = String(req.body[f]).trim().toUpperCase();
+      } else if (f === 'shiftStart' || f === 'shiftEnd') {
+        if (req.body[f] && /^\d{2}:\d{2}$/.test(req.body[f])) vol[f] = req.body[f];
+      } else {
+        vol[f] = req.body[f];
       }
     }
     await vol.save();
-    await runCrisisScan();
+    await safeRunCrisisScan(runCrisisScan, 'updateVolunteer');
     res.json(vol);
   } catch (err) {
     next(err);
@@ -113,13 +152,16 @@ export async function updateVolunteer(req, res, next) {
 
 export async function deleteVolunteer(req, res, next) {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid volunteer ID.' });
+    }
     const vol = await Volunteer.findByIdAndDelete(req.params.id);
     if (!vol) return res.status(404).json({ message: 'Volunteer not found.' });
     await Event.updateMany(
       { assignedVolunteers: vol._id },
       { $pull: { assignedVolunteers: vol._id } }
     );
-    await runCrisisScan();
+    await safeRunCrisisScan(runCrisisScan, 'deleteVolunteer');
     res.json({ message: `Volunteer ${vol.name} removed.` });
   } catch (err) {
     next(err);

@@ -16,6 +16,8 @@ export async function updateSettings(req, res, next) {
       'name',
       'edition',
       'totalBudget',
+      'revisedBudget',
+      'targetAttendees',
       'lowBudgetWarningPct',
       'lowBudgetCriticalPct',
       'maxVolunteerHoursPerDay',
@@ -26,7 +28,16 @@ export async function updateSettings(req, res, next) {
     for (const key of allowed) {
       if (req.body[key] !== undefined) settings[key] = req.body[key];
     }
-    if (settings.lowBudgetWarningPct >= settings.lowBudgetCriticalPct) {
+    // Keep totalBudget and revisedBudget strictly synchronized so Budget, Dashboard,
+    // Constraint Validator, and Scoring always share one authoritative budget ceiling.
+    if (req.body.revisedBudget !== undefined) {
+      settings.revisedBudget = Math.max(0, Number(req.body.revisedBudget) || 0);
+      settings.totalBudget = settings.revisedBudget;
+    } else if (req.body.totalBudget !== undefined) {
+      settings.totalBudget = Math.max(1, Number(req.body.totalBudget) || 1);
+      settings.revisedBudget = settings.totalBudget;
+    }
+    if (Number(settings.lowBudgetWarningPct) >= Number(settings.lowBudgetCriticalPct)) {
       return res.status(400).json({ message: 'Warning threshold must be lower than Critical threshold.' });
     }
     await settings.save();

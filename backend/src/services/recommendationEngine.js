@@ -3,6 +3,7 @@ import Event from '../models/Event.js';
 import Expense from '../models/Expense.js';
 import Recommendation from '../models/Recommendation.js';
 import Resource from '../models/Resource.js';
+import Venue from '../models/Venue.js';
 import Volunteer from '../models/Volunteer.js';
 import { analyzeResources, analyzeVolunteers, getOrCreateSettings } from './crisisEngine.js';
 import { eventsOverlap, formatINR } from '../utils/timeOverlap.js';
@@ -14,7 +15,7 @@ export function isGeminiConfigured() {
 /**
  * Generates deterministic, data-backed recommendations using real database state.
  */
-function buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, alerts }) {
+function buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, venues, alerts }) {
   const recs = [];
   const volAnalysis = analyzeVolunteers(volunteers, events);
   const resAnalysis = analyzeResources(resources, events);
@@ -26,9 +27,41 @@ function buildRuleBasedRecommendations({ settings, events, expenses, volunteers,
     actualByEvent.set(k, (actualByEvent.get(k) || 0) + (Number(exp.actualAmount) || 0));
   }
 
-  const totalBudget = Number(settings.totalBudget) || 500000;
-  const totalActual = expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const initialBudget = Number(settings.initialBudget) || 500000;
+  const totalBudget = Number(settings.revisedBudget ?? settings.totalBudget) || 500000;
+  const standaloneActual = expenses
+    .filter((e) => !e.event)
+    .reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const scheduleSpending = events
+    .filter((e) => e.status !== 'Cancelled')
+    .reduce((s, e) => s + (Number(e.operatingCost) || Number(e.plannedBudget) || 0), 0);
+  const totalActual = scheduleSpending > 0
+    ? scheduleSpending + standaloneActual
+    : expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
   const utilizationPct = totalBudget > 0 ? (totalActual / totalBudget) * 100 : 0;
+
+  if (totalBudget < initialBudget) {
+    const cut = initialBudget - totalBudget;
+    const lowPriorityEvents = events
+      .filter((e) => e.status !== 'Cancelled' && e.status !== 'Completed' && (e.priority === 'Low' || e.priority === 'Medium'))
+      .sort((a, b) => (Number(b.operatingCost) || 0) - (Number(a.operatingCost) || 0))
+      .slice(0, 3);
+    recs.push({
+      fingerprint: 'rec:budget:sponsor-withdrawal',
+      title: `Rebalance Schedule for ${formatINR(cut)} Sponsorship Reduction`,
+      category: 'Budget Redistribution',
+      priority: 'Critical',
+      description: `Revised budget is ${formatINR(totalBudget)} (down from ${formatINR(initialBudget)}). Prioritize Critical/High events and review lower-priority operating costs or seek secondary sponsors.`,
+      actionSteps: lowPriorityEvents.length
+        ? lowPriorityEvents.map(
+            (e) =>
+              `Evaluate downsizing venue or pausing ${e.code} "${e.title}" (${e.priority} priority, ${formatINR(e.operatingCost || e.plannedBudget)}).`
+          )
+        : ['Pitch emergency micro-sponsorships to local vendors and freeze discretionary purchases.'],
+      estimatedImpact: `Protects core festival events within ${formatINR(totalBudget)} ceiling`,
+      source: 'Rule Engine',
+    });
+  }
 
   // Non-critical pending expenses candidates for savings
   const reducibleExpenses = expenses
@@ -215,6 +248,84 @@ function buildRuleBasedRecommendations({ settings, events, expenses, volunteers,
       }
     }
 
+    if (alert.type === 'Venue Closed' && alert.entityType === 'Event') {
+      const evId = alert.entityIds?.[0];
+      const target = events.find((e) => String(e._id) === evId);
+      if (target) {
+        const suitable = (venues || [])
+          .filter((v) => v.status === 'Available' && v.capacity >= (target.expectedAttendance || 0))
+          .sort((a, b) => a.capacity - b.capacity);
+        const rejected = (venues || []).filter((v) => v.status === 'Available' && v.capacity < (target.expectedAttendance || 0));
+        recs.push({
+          alertId: alert._id,
+          fingerprint: `rec:alert:${alert.fingerprint}`,
+          title: `Relocate ${target.code} from Closed Venue`,
+          category: 'Schedule Adjustment',
+          priority: 'Critical',
+          description: `${target.title} (${target.expectedAttendance} attendees) is in a closed venue. ${suitable.length ? `Smallest adequate open option: ${suitable[0].name} (cap ${suitable[0].capacity}).` : 'No open venue meets capacity.'}${rejected.length ? ` Excluded ${rejected.length} smaller venue(s) below ${target.expectedAttendance} capacity.` : ''}`,
+          actionSteps: [
+            suitable.length
+              ? `Move ${target.code} to ${suitable[0].name} (${suitable[0].code}, capacity ${suitable[0].capacity}, ₹${suitable[0].hourlyOperatingCost}/hr).`
+              : `Split into two smaller sessions or move to an alternate time slot.`,
+            `Verify no booking overlap and confirm ${target.requiredVolunteers} shift-eligible volunteer(s).`,
+            `Run Crisis Planner Update to persist the Change Log explanation.`,
+          ],
+          estimatedImpact: `Accommodates all ${target.expectedAttendance} attendees safely`,
+          source: 'Rule Engine',
+        });
+      }
+    }
+
+    if (alert.type === 'Venue Capacity Exceeded' && alert.entityType === 'Event') {
+      const evId = alert.entityIds?.[0];
+      const target = events.find((e) => String(e._id) === evId);
+      if (target) {
+        const upgrades = (venues || [])
+          .filter((v) => v.status === 'Available' && v.capacity >= (target.expectedAttendance || 0))
+          .sort((a, b) => a.capacity - b.capacity);
+        recs.push({
+          alertId: alert._id,
+          fingerprint: `rec:alert:${alert.fingerprint}`,
+          title: `Upgrade Venue Capacity for ${target.code}`,
+          category: 'Schedule Adjustment',
+          priority: 'Critical',
+          description: alert.message,
+          actionSteps: upgrades.length
+            ? upgrades.slice(0, 2).map((u) => `Upgrade to ${u.name} (${u.code}, capacity ${u.capacity}, ₹${u.hourlyOperatingCost}/hr).`)
+            : [`Cap registrations at current venue capacity or split into two batches.`],
+          estimatedImpact: 'Eliminates safety & overcrowding violation',
+          source: 'Rule Engine',
+        });
+      }
+    }
+
+    if (alert.type === 'Speaker Cancelled' && alert.entityType === 'Event') {
+      const evId = alert.entityIds?.[0];
+      const target = events.find((e) => String(e._id) === evId);
+      if (target) {
+        const internalModerators = volunteers
+          .filter((v) => v.availability !== 'Unavailable' && /tech lead|relations|director/i.test(v.role || ''))
+          .slice(0, 2);
+        recs.push({
+          alertId: alert._id,
+          fingerprint: `rec:alert:${alert.fingerprint}`,
+          title: `Resolve Speaker Cancellation for ${target.code}`,
+          category: 'Schedule Adjustment',
+          priority: 'Critical',
+          description: `${target.title} lost required speaker ${target.speakerName || ''}. Note: FestGuard does not invent external speaker availability; confirm any replacement manually before reinstating.`,
+          actionSteps: [
+            `Keep ${target.code} Cancelled or convert to a student panel/fireside chat if a confirmed faculty guest accepts.`,
+            internalModerators.length
+              ? `Possible internal moderator(s) on roster: ${internalModerators.map((m) => `${m.name} (${m.role})`).join(', ')}.`
+              : `Check department faculty list for an available moderator.`,
+            `Reallocate freed operating cost (${formatINR(target.operatingCost || target.plannedBudget)}) to festival contingency.`,
+          ],
+          estimatedImpact: `Frees ${formatINR(target.operatingCost || target.plannedBudget)} if cancelled; avoids empty keynote hall`,
+          source: 'Rule Engine',
+        });
+      }
+    }
+
     if (alert.type === 'Schedule Conflict') {
       recs.push({
         alertId: alert._id,
@@ -244,7 +355,7 @@ function buildRuleBasedRecommendations({ settings, events, expenses, volunteers,
       description: 'No active critical crises detected. Maintain proactive monitoring of vendor invoices and last-day turnaround buffers.',
       actionSteps: [
         'Keep at least 10% of the total budget unallocated for last-minute AV or logistics emergencies.',
-        'Run a pre-event readiness check with all 10 volunteers 24 hours before Day 1.',
+        `Run a pre-event readiness check with all ${volunteers.length} volunteers 24 hours before Day 1.`,
       ],
       estimatedImpact: 'Keeps festival execution resilient and on schedule',
       source: 'Rule Engine',
@@ -260,33 +371,53 @@ function buildRuleBasedRecommendations({ settings, events, expenses, volunteers,
   });
 }
 
-async function generateWithGemini({ settings, events, expenses, volunteers, resources, alerts }) {
+async function generateWithGemini({ settings, events, expenses, volunteers, resources, venues, alerts }) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const totalActual = expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const totalBudget = Number(settings.revisedBudget ?? settings.totalBudget) || 500000;
+  const standaloneActual = expenses.filter((e) => !e.event).reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
+  const scheduleSpending = events
+    .filter((e) => e.status !== 'Cancelled')
+    .reduce((s, e) => s + (Number(e.operatingCost) || Number(e.plannedBudget) || 0), 0);
+  const totalActual = scheduleSpending > 0 ? scheduleSpending + standaloneActual : expenses.reduce((s, e) => s + (Number(e.actualAmount) || 0), 0);
 
   const summaryPayload = {
     festival: {
       name: settings.name,
-      totalBudget: settings.totalBudget,
+      targetAttendees: settings.targetAttendees || 5000,
+      initialBudget: settings.initialBudget || 500000,
+      revisedBudget: totalBudget,
       totalActual,
-      remainingBudget: settings.totalBudget - totalActual,
-      utilizationPct: Number(((totalActual / settings.totalBudget) * 100).toFixed(1)),
+      remainingBudget: totalBudget - totalActual,
+      utilizationPct: Number(((totalActual / Math.max(1, totalBudget)) * 100).toFixed(1)),
     },
+    venues: (venues || []).map((v) => ({
+      code: v.code,
+      name: v.name,
+      capacity: v.capacity,
+      status: v.status,
+      hourlyOperatingCost: v.hourlyOperatingCost,
+    })),
     activeAlerts: alerts.slice(0, 12).map((a) => ({
       severity: a.severity,
       type: a.type,
       title: a.title,
       message: a.message,
     })),
-    volunteers: volunteers.map((v) => ({ code: v.code, name: v.name, role: v.role, availability: v.availability })),
+    volunteersSummary: {
+      total: volunteers.length,
+      available: volunteers.filter((v) => v.availability === 'Available').length,
+      roles: [...new Set(volunteers.map((v) => v.role))],
+    },
     resources: resources.map((r) => ({ code: r.code, name: r.name, totalQuantity: r.totalQuantity, condition: r.condition })),
-    topEvents: events.slice(0, 12).map((e) => ({
+    topEvents: events.slice(0, 16).map((e) => ({
       code: e.code,
       title: e.title,
       type: e.type,
       priority: e.priority,
-      plannedBudget: e.plannedBudget,
+      status: e.status,
+      expectedAttendance: e.expectedAttendance,
+      operatingCost: e.operatingCost || e.plannedBudget,
       date: e.date,
       time: `${e.startTime}-${e.endTime}`,
       venue: e.venue,
@@ -372,12 +503,13 @@ ${JSON.stringify(summaryPayload)}`;
 }
 
 export async function generateRecommendations(mode = 'auto') {
-  const [settings, events, expenses, volunteers, resources, alerts] = await Promise.all([
+  const [settings, events, expenses, volunteers, resources, venues, alerts] = await Promise.all([
     getOrCreateSettings(),
     Event.find().lean(),
     Expense.find().lean(),
     Volunteer.find().lean(),
     Resource.find().lean(),
+    Venue.find().lean(),
     Alert.find({ status: { $in: ['Active', 'Acknowledged'] } }).sort({ detectedAt: -1 }).lean(),
   ]);
 
@@ -387,18 +519,18 @@ export async function generateRecommendations(mode = 'auto') {
 
   if ((mode === 'gemini' || mode === 'auto') && isGeminiConfigured()) {
     try {
-      items = await generateWithGemini({ settings, events, expenses, volunteers, resources, alerts });
+      items = await generateWithGemini({ settings, events, expenses, volunteers, resources, venues, alerts });
       usedEngine = 'Gemini AI';
     } catch (err) {
       fallbackReason = `Gemini API unavailable (${err.message}); automatically used built-in Rule Engine.`;
-      items = buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, alerts });
+      items = buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, venues, alerts });
       usedEngine = 'Rule Engine';
     }
   } else {
     if (mode === 'gemini' && !isGeminiConfigured()) {
       fallbackReason = 'GEMINI_API_KEY is not configured in backend/.env; used built-in Rule Engine instead.';
     }
-    items = buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, alerts });
+    items = buildRuleBasedRecommendations({ settings, events, expenses, volunteers, resources, venues, alerts });
     usedEngine = 'Rule Engine';
   }
 
