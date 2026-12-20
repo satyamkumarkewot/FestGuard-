@@ -1,10 +1,16 @@
 # 🚨 FestGuard – Smart College Fest Crisis Manager
 
-**An Intelligent Festival Management & Crisis Resolution Platform**
+### An Intelligent Festival Management & Crisis Resolution Platform
 
 FestGuard is a full-stack web application designed to help college festival organizers manage events, budgets, volunteers, resources, and unexpected emergencies through intelligent monitoring and automated recommendations.
 
 Built for **Problem 3 – The Crisis Manager**, FestGuard helps organizers make informed decisions, identify potential conflicts, and generate alternative solutions to keep festival operations running smoothly.
+
+## 🌐 Live Demo
+
+🚀 **Live Application:** https://festguard-3.onrender.com
+
+Explore FestGuard's festival management dashboard, crisis detection system, budget monitoring, volunteer management, and AI-powered recommendations.
 
 ---
 
@@ -15,6 +21,8 @@ Managing a large college festival involves multiple events, venues, volunteers, 
 Unexpected situations such as venue closures, budget reductions, volunteer shortages, and resource conflicts can disrupt the entire festival.
 
 FestGuard aims to simplify these challenges through a centralized crisis management platform that monitors festival operations and recommends practical solutions.
+
+---
 
 ## ✨ Key Features
 
@@ -54,6 +62,7 @@ FestGuard aims to simplify these challenges through a centralized crisis managem
 - Monitor maintenance conflicts.
 
 ### 6. Crisis Detection Center
+
 Automatically identifies operational issues such as:
 - Budget overruns.
 - Low remaining budget.
@@ -62,10 +71,10 @@ Automatically identifies operational issues such as:
 - Resource conflicts.
 - Venue scheduling conflicts.
 
-Crisis severity is categorized into:
-- Critical
-- Warning
-- Informational
+**Crisis Severity Levels:**
+- 🔴 Critical
+- 🟡 Warning
+- 🔵 Informational
 
 ### 7. AI-Powered Recommendations
 - Google Gemini AI integration (optional).
@@ -211,7 +220,7 @@ To enable it:
 
 If the Gemini API is not configured, FestGuard can use its built-in Rule Engine fallback.
 
-Google AI Studio: https://aistudio.google.com/
+**Google AI Studio:** https://aistudio.google.com/
 
 ---
 
@@ -244,7 +253,7 @@ Google AI Studio: https://aistudio.google.com/
 
 ## 🎯 Hackathon Challenge Alignment
 
-FestGuard is designed around the challenges of Problem 3 – The Crisis Manager.
+FestGuard is designed around the challenges of **Problem 3 – The Crisis Manager**.
 
 The platform focuses on:
 
@@ -275,7 +284,7 @@ The platform focuses on:
 
 Developed as a collaborative hackathon project.
 
-- **Team Name:** Satyam Kumar Kewot and Prince Yadav
+- **Team Name:** Satyam Kumar Kewot And Prince Yadav
 - **Project:** FestGuard
 - **Challenge:** Problem 3 – The Crisis Manager
 
@@ -287,4 +296,4 @@ This project is developed for educational and hackathon purposes.
 
 ---
 
-**FestGuard – Plan Smart. Manage Better. Stay Prepared.** 🚀
+### 🚀 FestGuard – Plan Smart. Manage Better. Stay Prepared.
